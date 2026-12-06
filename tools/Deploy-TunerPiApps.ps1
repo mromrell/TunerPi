@@ -9,6 +9,8 @@ param(
 # Copies tunerpi\ to the Pi and runs install-tunerpi-apps.sh (backs up everything it replaces).
 # Run from anywhere:  & <folder>\tools\Deploy-TunerPiApps.ps1      (add -Rollback to undo)
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 prefixes piped text with a UTF-8 BOM, which breaks the first remote command.
+$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ssh = 'C:\Windows\System32\OpenSSH\ssh.exe'
 $scp = 'C:\Windows\System32\OpenSSH\scp.exe'
 if (-not (Test-Path -LiteralPath $IdentityFile)) { throw "TunerPi SSH key not found: $IdentityFile" }
@@ -17,7 +19,15 @@ $target = "tuner@$PiHost"
 
 function Invoke-PiScript([string]$Script) {
     # Send the script on stdin with LF endings: no CRLF breakage, and pkill can't match our own command line.
-    ($Script -replace "`r", '') | & $ssh @common $target 'bash -s'
+    # Windows PowerShell 5.1 would add a BOM when piping, so feed bash from a BOM-less LF file via cmd redirection.
+    $tmp = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($tmp, ($Script -replace "`r", ''), (New-Object System.Text.UTF8Encoding($false)))
+        $quoted = ($common | ForEach-Object { '"' + $_ + '"' }) -join ' '
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # remote stderr is not a script error
+        & cmd.exe /c "`"$ssh`" $quoted $target bash -s < `"$tmp`"" 2>&1 | ForEach-Object { "$_" }
+        $ErrorActionPreference = $prev
+    } finally { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE) { throw "remote step failed (exit $LASTEXITCODE)" }
 }
 
@@ -46,10 +56,13 @@ sudo systemctl restart tunerpi-ecud.service
 sleep 3
 echo "logger: $(systemctl is-active tunerpi-ecud.service)"
 sudo journalctl -u tunerpi-ecud -n 8 --no-pager || true
-pkill -f '[u]sr/local/bin/tunerpi-touch|[o]pt/tunerpi/home.py' || true
+pkill -u tuner -f '[u]sr/local/bin/tunerpi-touch|[o]pt/tunerpi/home.py' 2>/dev/null || true
 sleep 1
 nohup env DISPLAY=:1 /usr/local/bin/tunerpi-touch >/tmp/tunerpi-touch.log 2>&1 </dev/null &
 sleep 3
+pkill -u tuner -f '[u]sr/local/bin/tunerpi-nav' 2>/dev/null || true
+sleep 1
+nohup env DISPLAY=:1 /usr/local/bin/tunerpi-nav >/tmp/tunerpi-nav.log 2>&1 </dev/null &
 pgrep -f '[o]pt/tunerpi/home.py' >/dev/null && echo "home screen: running" || { echo "home screen did not start:"; tail -5 /tmp/tunerpi-touch.log; }
 echo deployed
 '@

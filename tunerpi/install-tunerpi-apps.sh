@@ -62,9 +62,14 @@ echo "backup: ${BK}"
 
 # ---------------------------------------------------------------- apps
 install -d -m 0755 "${APP}" /etc/tunerpi /var/log/tunerpi
-for f in ms_expr.py ms_ini.py ms_link.py msl_log.py storage.py ecud.py dash.py home.py; do
+for f in ms_expr.py ms_ini.py ms_link.py msl_log.py storage.py ecud.py dash.py home.py make_art.py; do
   install -m 0755 "${SRC}/${f}" "${APP}/${f}"
 done
+# Painted Miami artwork: source paintings + frames pre-rendered for the 480x320 SPI display.
+for f in home-bg.png dash-bg.png; do
+  [ -f "${SRC}/${f}" ] && install -m 0644 "${SRC}/${f}" "${APP}/${f}"
+done
+python3 "${APP}/make_art.py" "${APP}" "${APP}/art" || echo "warning: art build failed; screens fall back to drawn art"
 python3 -m py_compile "${APP}"/*.py
 
 cat > /usr/local/bin/tunerpi-touch <<'EOF'
@@ -151,6 +156,12 @@ case "${1:-}" in
     sudo systemctl start crankshaft-core.service
     sudo systemctl start crankshaft-ui-slim-display-setup.service
     sudo systemctl start crankshaft-ui-slim.service
+    # No window manager on the SPI X server: the slim UI opens 480x288, so stretch it over the whole 480x320 panel.
+    ( for _ in $(seq 1 40); do
+        w=$(as_tuner xdotool search --name '^Crankshaft Slim UI - AndroidAuto$' 2>/dev/null | head -n 1)
+        if [ -n "$w" ]; then as_tuner xdotool windowmove "$w" 0 0 windowsize "$w" 480 320; break; fi
+        sleep 1
+      done ) >/dev/null 2>&1 &
     ;;
   logs)
     as_tuner xdotool search --name '^TunerPi$' windowraise || true
@@ -192,6 +203,14 @@ chmod 0755 /usr/local/bin/tunerpi-mode
 # The corner nav tab: GAUGES opens the compact gauges, not the full TunerStudio GUI.
 if [ -f /usr/local/bin/tunerpi-nav ]; then
   sed -i "s/('GAUGES', lambda: launch('tunerstudio')/('GAUGES', lambda: launch('gauges')/" /usr/local/bin/tunerpi-nav
+  # The menu glyph was saved double-encoded and shows as "â˜°"; use the real ☰ (U+2630).
+  python3 - <<'PY'
+p = '/usr/local/bin/tunerpi-nav'
+s = open(p, encoding='utf-8').read()
+s2 = s.replace('â˜°', '\\u2630')
+if s2 != s:
+    open(p, 'w', encoding='utf-8').write(s2)
+PY
 fi
 
 # ---------------------------------------------------------------- TunerStudio autostart off, old logrotate off

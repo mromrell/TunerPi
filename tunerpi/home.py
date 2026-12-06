@@ -291,6 +291,30 @@ def spin(angle):
 
 spin(0.0)
 
+# ---------------------------------------------------------------- painted art (preferred)
+# tunerpi/make_art.py turns the Miami painting into a looping 480x320 frame set.
+# When present it replaces the Tk-primitive scene above; otherwise that scene is
+# the fallback, so a missing art folder never breaks the launcher.
+ART_DIR = os.environ.get('TUNERPI_ART', '/opt/tunerpi/art')
+ART_FPS = 8
+art_frames = []
+if (W, H) == (480, 320):
+    try:
+        art_frames = [tk.PhotoImage(file=p)
+                      for p in sorted(glob.glob(os.path.join(ART_DIR, '480x320', 'home-*.png')))]
+    except tk.TclError:
+        art_frames = []
+art_item = None
+if art_frames:
+    canvas.delete('all')
+    art_item = canvas.create_image(0, 0, image=art_frames[0], anchor='nw')
+    stars = []
+    underglow = None
+    for _ in range(14):                       # a few twinkling stars over the painted sky
+        x, y = rng.uniform(W * 0.18, W * 0.80), rng.uniform(2, H * 0.17)
+        r = rng.choice((0.6, 0.8, 1.0)) * S
+        stars.append(canvas.create_oval(x - r, y - r, x + r, y + r, fill='#ffffff', width=0))
+
 # ---------------------------------------------------------------- title + status
 TX, TY = sx(14), sx(10)
 for dx, dy, col in ((3, 3, '#3d0435'), (-1, -1, CYAN)):
@@ -453,15 +477,18 @@ def tick():
         return
     frame_no += 1
     t = frame_no / float(FPS)
-    place_grid((t * 0.9) % GRID_N)
-    spin(t * 7.0)
-    for palm in palms:
-        palm.sway(t)
+    if art_frames:
+        canvas.itemconfig(art_item, image=art_frames[int(t * ART_FPS) % len(art_frames)])
+    else:
+        place_grid((t * 0.9) % GRID_N)
+        spin(t * 7.0)
+        for palm in palms:
+            palm.sway(t)
+        canvas.itemconfig(underglow, fill=mix(CYAN, PINK, 0.5 + 0.5 * math.sin(t * 1.6)))
     if frame_no % 3 == 0:
-        for item in rng.sample(stars, 3):
+        for item in rng.sample(stars, min(3, len(stars))):
             canvas.itemconfig(item, fill=rng.choice(('#ffffff', '#ffd6f0', '#6b4a8f', '#b8f6ff')))
     canvas.itemconfig(title, fill=MUTED if rng.random() < 0.012 else PINK)          # rare neon flicker
-    canvas.itemconfig(underglow, fill=mix(CYAN, PINK, 0.5 + 0.5 * math.sin(t * 1.6)))
     canvas.itemconfig(armed, fill=MINT if int(t * 1.25) % 2 == 0 else mix(MINT, NIGHT, 0.45))
     root.after(int(1000 / FPS), tick)
 

@@ -115,6 +115,14 @@ class Dash:
         self.live_mtime = 0
         self.tiles = []
         self.blink = False
+        # Painted Miami backdrop (still image, so it costs the logger nothing).
+        self.bg = None
+        art = os.path.join(os.environ.get('TUNERPI_ART', '/opt/tunerpi/art'), '480x320', 'dash.png')
+        if (self.W, self.H) == (480, 320) and os.path.exists(art):
+            try:
+                self.bg = tk.PhotoImage(file=art)
+            except tk.TclError:
+                self.bg = None
         self.c = tk.Canvas(root, width=self.W, height=self.H, bg=NIGHT, highlightthickness=0)
         self.c.pack(fill='both', expand=True)
         self.c.bind('<ButtonPress-1>', self.on_press)
@@ -136,6 +144,8 @@ class Dash:
         c.delete('all')
         self.tiles = []
         W, H, s = self.W, self.H, self.s
+        if self.bg is not None:
+            c.create_image(0, 0, image=self.bg, anchor='nw')
         top = s(30)
         c.create_rectangle(0, 0, W, top, fill=PANEL, width=0)
         c.create_line(0, top, W, top, fill=PINK, width=max(1, int(s(1.5))))
@@ -181,7 +191,8 @@ class Dash:
         c, s = self.c, self.s
         g = self.cat.resolve(ref) if ref else None
         tag = f'tile{idx}'
-        frame = c.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=TEAL, width=max(1, int(s(1.5))), tags=tag)
+        frame = c.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=TEAL, width=max(1, int(s(1.5))), tags=tag,
+                                **({'stipple': 'gray75'} if self.bg is not None else {}))
         tile = {'g': g, 'frame': frame, 'idx': idx, 'box': (x0, y0, x1, y1)}
         w, h = x1 - x0, y1 - y0
         if g is None:
