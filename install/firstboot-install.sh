@@ -766,6 +766,12 @@ chown -R "${USER_NAME}:${USER_NAME}" \
   "${USER_HOME}/.config" \
   "${USER_HOME}/Desktop"
 
+# TunerPi apps (Miami home screen, compact gauges, auto-logger) replace the
+# full TunerStudio GUI on the 3.5-inch dash.  Shipped in the payload as tunerpi/.
+if [ -f "${PAYLOAD}/tunerpi/install-tunerpi-apps.sh" ]; then
+  bash "${PAYLOAD}/tunerpi/install-tunerpi-apps.sh"
+fi
+
 # Do not mark the card provisioned unless the required runtime pieces are
 # actually present.  This is intentionally local-only; phone pairing and touch
 # calibration still require the installed hardware.
