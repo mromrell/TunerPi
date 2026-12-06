@@ -267,3 +267,6 @@ systemctl daemon-reload
 systemctl enable tunerpi-ecud.service tunerpi-aa-bt.service
 echo "installed.  Start now with:  sudo systemctl restart tunerpi-ecud.service && sudo -u tuner DISPLAY=:1 pkill -f /opt/tunerpi/home.py; sudo -u tuner DISPLAY=:1 /usr/local/bin/tunerpi-touch &"
 echo "rollback:   sudo $0 --rollback"
+
+# Crankshaft packages enable their own UI at boot when upgraded; the touch launcher starts it on demand instead.
+systemctl disable crankshaft-ui-slim.service crankshaft-ui-slim-display-setup.service 2>/dev/null || true

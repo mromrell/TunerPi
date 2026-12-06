@@ -41,3 +41,14 @@ The tests run a fake MicroSquirt on a pseudo-terminal. They cover the newserial 
 1. `systemctl status tunerpi-ecud` should report `ECU connected: MS2Extra comms333eM` soon after key-on.
 2. A new `DataLogs/YYYY-MM-DD_HH.MM.SS.msl` file should appear, and the gauge header should show `● REC`.
 3. RPM, CLT and AFR should match the AEM gauges. The AFR offset noted in `troubleshooting_log.md` comes from the ECU calibration, not from this app.
+
+## Wireless Android Auto (Pi Wi-Fi + Bluetooth)
+
+- Crankshaft core/ui-slim 2.0 (OpenCarDev apt repo). 1.1.x showed a flashing video area on this display; 2.0 does not.
+  Rollback: `sudo apt-get install crankshaft-core=1.1.0-21 crankshaft-ui-slim=1.1.0-4` (configs backed up under `/opt/tunerpi-backups/`).
+- Profile `/etc/crankshaft/profiles/host_profiles.json`: `connectionMode: wireless`, hotspot `TunerPi-AA` on 5 GHz channel 36.
+- `tunerpi-aa-bt.service` (`aa_bt.py`, always on): pairing agent, Hands-Free profile, and the Android Auto Bluetooth handshake
+  (hands the phone the hotspot name/key and port 5277). The SDP record must carry a real RFCOMM channel.
+- Tapping ANDROID AUTO: home screen shows "STARTING ANDROID AUTO" at once, `tunerpi-mode android-auto` raises hotspot, core and UI;
+  the phone normally rejoins by itself in about 15 s. If it does not within 12 s the Pi nudges a Bluetooth reconnect.
+- No microphone on the Pi, so no voice commands.

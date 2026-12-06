@@ -63,9 +63,48 @@ def run(mode):
     if mode == 'logs':
         show_logs()
         return
+    busy = BUSY_TEXT.get(mode)
+    if busy:
+        show_busy(busy, {'stop-android-auto': 4, 'android-auto': 60}.get(mode, 14),
+                  '^Crankshaft Slim UI - AndroidAuto$' if mode == 'android-auto' else None)   # instant feedback until the next screen is up
     subprocess.Popen(['/usr/local/bin/tunerpi-mode', mode], start_new_session=True)
-    if mode == 'android-auto':
-        pass        # no window manager here: tunerpi-mode raises the Android Auto window instead
+
+
+BUSY_TEXT = {'android-auto': 'STARTING ANDROID AUTO', 'stop-android-auto': 'EXITING ANDROID AUTO',
+             'gauges': 'OPENING GAUGES', 'tunerstudio': 'OPENING TUNERSTUDIO'}
+busy_items = []
+
+
+def clear_busy():
+    for item in busy_items:
+        canvas.delete(item)
+    del busy_items[:]
+
+
+def show_busy(text, seconds=14, until_window=None):
+    clear_busy()
+    x0, y0, x1, y1 = W * 0.07, H * 0.30, W * 0.93, H * 0.62
+    cy = (y0 + y1) / 2
+    busy_items.append(canvas.create_rectangle(x0 - sx(3), y0 - sx(3), x1 + sx(3), y1 + sx(3),
+                                              outline=mix(CYAN, NIGHT, 0.55), width=max(2, int(sx(3)))))
+    busy_items.append(canvas.create_rectangle(x0, y0, x1, y1, fill=PANEL, outline=CYAN, width=max(2, int(sx(2)))))
+    busy_items.append(canvas.create_text(W / 2, cy - sx(10), text=text, fill=CYAN, font=font(14, 'bold italic')))
+    dots = canvas.create_text(W / 2, cy + sx(16), text='', fill=HOTPINK, font=font(12, 'bold'))
+    busy_items.append(dots)
+    steps = int(seconds * 3)
+
+    def step(n):
+        if dots not in busy_items:
+            return                             # cleared meanwhile
+        if n >= steps:
+            clear_busy()
+            return
+        if until_window and n >= 6 and n % 3 == 0 and command("xdotool", "search", "--name", until_window):
+            root.after(900, clear_busy)          # the target screen is up; let it take over
+            return
+        canvas.itemconfig(dots, text='●' * (n % 4 + 1) + '○' * (3 - n % 4))
+        root.after(330, lambda: step(n + 1))
+    step(0)
 
 
 def command(*args):
@@ -450,6 +489,7 @@ def show_logs():
 
 
 def raise_menu(_event=None):
+    clear_busy()
     show_home()
     root.deiconify()
     root.lift()
