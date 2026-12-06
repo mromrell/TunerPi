@@ -53,6 +53,7 @@ sudo sed -i 's/\r$//' /tmp/tunerpi-src/*.sh /tmp/tunerpi-src/*.py
 sudo rm -rf /opt/tunerpi-src && sudo cp -a /tmp/tunerpi-src /opt/tunerpi-src
 sudo bash /opt/tunerpi-src/install-tunerpi-apps.sh
 sudo systemctl restart tunerpi-ecud.service
+sudo systemctl restart tunerpi-aa-bt.service
 sleep 3
 echo "logger: $(systemctl is-active tunerpi-ecud.service)"
 sudo journalctl -u tunerpi-ecud -n 8 --no-pager || true

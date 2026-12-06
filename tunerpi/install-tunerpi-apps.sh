@@ -127,7 +127,7 @@ EOF
 
 cat > /etc/systemd/system/tunerpi-aa-bt.service <<'EOF'
 [Unit]
-Description=TunerPi wireless Android Auto Bluetooth handshake (started by tunerpi-mode android-auto)
+Description=TunerPi Bluetooth pairing agent + wireless Android Auto handshake
 After=bluetooth.service
 Requires=bluetooth.service
 
@@ -136,6 +136,9 @@ Type=simple
 ExecStart=/usr/bin/python3 /opt/tunerpi/aa_bt.py
 Restart=on-failure
 RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
 EOF
 
 # ---------------------------------------------------------------- mode switcher
@@ -167,7 +170,7 @@ case "${1:-}" in
   android-auto)
     pkill -f '/opt/tunerpi/dash.py' || true
     sudo nmcli connection up TunerPi-AA || true
-    sudo systemctl start tunerpi-aa-bt.service || true      # phone finds the Pi over Bluetooth, gets the hotspot key
+    sudo systemctl start tunerpi-aa-bt.service || true      # normally already running (always-on pairing agent)
     sudo systemctl start crankshaft-core.service
     sudo systemctl start crankshaft-ui-slim-display-setup.service
     sudo systemctl start crankshaft-ui-slim.service
@@ -193,13 +196,11 @@ case "${1:-}" in
   stop-android-auto)
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl stop crankshaft-core.service || true
-    sudo systemctl stop tunerpi-aa-bt.service || true
     home_wifi
     ;;
   menu)
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl stop crankshaft-core.service || true
-    sudo systemctl stop tunerpi-aa-bt.service || true
     pkill -f '/opt/tunerpi/dash.py' || true
     if pgrep -f '[T]unerStudioMS.jar' >/dev/null; then
       pkill -f '[T]unerStudioMS.jar' || true          # logger restarts when TunerStudio exits
@@ -249,6 +250,6 @@ chown -R "${USER_NAME}:${USER_NAME}" "${USER_HOME}/.config" 2>/dev/null || true
 usermod -aG dialout "${USER_NAME}" || true
 
 systemctl daemon-reload
-systemctl enable tunerpi-ecud.service
+systemctl enable tunerpi-ecud.service tunerpi-aa-bt.service
 echo "installed.  Start now with:  sudo systemctl restart tunerpi-ecud.service && sudo -u tuner DISPLAY=:1 pkill -f /opt/tunerpi/home.py; sudo -u tuner DISPLAY=:1 /usr/local/bin/tunerpi-touch &"
 echo "rollback:   sudo $0 --rollback"

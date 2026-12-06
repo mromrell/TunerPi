@@ -163,11 +163,65 @@ def run():
         def Release(self):
             print('profile released', flush=True)
 
+    class Agent(dbus.service.Object):
+        """Auto-accepting pairing agent (Just Works) so a phone can pair without a keyboard on the Pi."""
+        def _trust(self, device):
+            try:
+                props = dbus.Interface(bus.get_object("org.bluez", device), "org.freedesktop.DBus.Properties")
+                props.Set("org.bluez.Device1", "Trusted", dbus.Boolean(True))
+            except Exception as exc:
+                print("trust failed: %s" % exc, flush=True)
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+        def Release(self):
+            pass
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
+        def RequestPinCode(self, device):
+            print("pin requested by %s" % device, flush=True)
+            self._trust(device)
+            return "0000"
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="u")
+        def RequestPasskey(self, device):
+            self._trust(device)
+            return dbus.UInt32(0)
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="ouq", out_signature="")
+        def DisplayPasskey(self, device, passkey, entered):
+            pass
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+        def DisplayPinCode(self, device, pincode):
+            pass
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
+        def RequestConfirmation(self, device, passkey):
+            print("pairing confirmed for %s" % device, flush=True)
+            self._trust(device)
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
+        def RequestAuthorization(self, device):
+            self._trust(device)
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+        def AuthorizeService(self, device, uuid):
+            print("service %s authorised for %s" % (uuid, device), flush=True)
+            self._trust(device)
+
+        @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+        def Cancel(self):
+            pass
+
     bus = dbus.SystemBus()
-    Profile(bus, '/tunerpi/aa')
+    Agent(bus, "/tunerpi/agent")
+    agents = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.AgentManager1")
+    agents.RegisterAgent("/tunerpi/agent", "NoInputNoOutput")
+    agents.RequestDefaultAgent("/tunerpi/agent")
+    Profile(bus, "/tunerpi/aa")
     manager = dbus.Interface(bus.get_object('org.bluez', '/org/bluez'), 'org.bluez.ProfileManager1')
     manager.RegisterProfile('/tunerpi/aa', AA_UUID, {
-        'Name': 'Android Auto Wireless', 'Role': 'server', 'Channel': dbus.UInt16(8),
+        'Name': 'Android Auto Wireless', 'Role': 'server',
         'RequireAuthentication': False, 'RequireAuthorization': False, 'AutoConnect': True})
     # a phone only auto-connects to devices it trusts
     try:
