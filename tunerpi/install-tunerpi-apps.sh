@@ -28,6 +28,7 @@ MANAGED=(
   /usr/local/bin/tunerpi-mode
   /usr/local/bin/tunerpi-nav
   /etc/systemd/system/tunerpi-ecud.service
+  /etc/systemd/system/tunerpi-aa-bt.service
   /etc/tunerpi/ecud.json
   /etc/logrotate.d/bmw-tunerstudio
   "${USER_HOME}/.config/autostart/bmw-tunerstudio.desktop"
@@ -62,7 +63,7 @@ echo "backup: ${BK}"
 
 # ---------------------------------------------------------------- apps
 install -d -m 0755 "${APP}" /etc/tunerpi /var/log/tunerpi
-for f in ms_expr.py ms_ini.py ms_link.py msl_log.py storage.py ecud.py dash.py home.py make_art.py; do
+for f in ms_expr.py ms_ini.py ms_link.py msl_log.py storage.py ecud.py dash.py home.py make_art.py aa_bt.py; do
   install -m 0755 "${SRC}/${f}" "${APP}/${f}"
 done
 # Painted Miami artwork: source paintings + frames pre-rendered for the 480x320 SPI display.
@@ -124,6 +125,19 @@ Nice=-2
 WantedBy=multi-user.target
 EOF
 
+cat > /etc/systemd/system/tunerpi-aa-bt.service <<'EOF'
+[Unit]
+Description=TunerPi wireless Android Auto Bluetooth handshake (started by tunerpi-mode android-auto)
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/tunerpi/aa_bt.py
+Restart=on-failure
+RestartSec=3
+EOF
+
 # ---------------------------------------------------------------- mode switcher
 cat > /usr/local/bin/tunerpi-mode <<'EOF'
 #!/bin/bash
@@ -153,6 +167,7 @@ case "${1:-}" in
   android-auto)
     pkill -f '/opt/tunerpi/dash.py' || true
     sudo nmcli connection up TunerPi-AA || true
+    sudo systemctl start tunerpi-aa-bt.service || true      # phone finds the Pi over Bluetooth, gets the hotspot key
     sudo systemctl start crankshaft-core.service
     sudo systemctl start crankshaft-ui-slim-display-setup.service
     sudo systemctl start crankshaft-ui-slim.service
@@ -178,11 +193,13 @@ case "${1:-}" in
   stop-android-auto)
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl stop crankshaft-core.service || true
+    sudo systemctl stop tunerpi-aa-bt.service || true
     home_wifi
     ;;
   menu)
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl stop crankshaft-core.service || true
+    sudo systemctl stop tunerpi-aa-bt.service || true
     pkill -f '/opt/tunerpi/dash.py' || true
     if pgrep -f '[T]unerStudioMS.jar' >/dev/null; then
       pkill -f '[T]unerStudioMS.jar' || true          # logger restarts when TunerStudio exits
