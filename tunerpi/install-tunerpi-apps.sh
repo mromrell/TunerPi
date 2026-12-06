@@ -174,6 +174,14 @@ case "${1:-}" in
     sudo systemctl start crankshaft-core.service
     sudo systemctl start crankshaft-ui-slim-display-setup.service
     sudo systemctl start crankshaft-ui-slim.service
+    # Nudge the paired phone: a fresh Bluetooth connection is what makes Android Auto start wireless projection.
+    # Skipped when the phone already reconnected by itself (nudging then would break that session).
+    ( sleep 12
+      if ss -tn state established '( sport = :5277 )' | grep -q ':5277'; then exit 0; fi
+      for mac in $(bluetoothctl devices Paired | awk '{print $2}'); do
+        bluetoothctl disconnect "$mac" >/dev/null 2>&1; sleep 1
+        bluetoothctl connect "$mac" >/dev/null 2>&1
+      done ) >/dev/null 2>&1 &
     # No window manager on the SPI X server: the slim UI opens 480x288, so stretch it over the whole 480x320 panel.
     ( for _ in $(seq 1 40); do
         w=$(as_tuner xdotool search --name '^Crankshaft Slim UI - AndroidAuto$' 2>/dev/null | head -n 1)

@@ -149,6 +149,25 @@ def load_settings():
     return ssid, key, port
 
 
+def free_rfcomm_channel(candidates=range(10, 31)):
+    """First RFCOMM channel nothing else is listening on.
+
+    The Android Auto SDP record must name a real channel (a record with only L2CAP
+    makes the phone give up), and the default channel 8 is already taken here.
+    """
+    import socket
+    for ch in candidates:
+        s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+        try:
+            s.bind(('00:00:00:00:00:00', ch))
+            return ch
+        except OSError:
+            continue
+        finally:
+            s.close()
+    return 22
+
+
 def bssid_of(iface='wlan0'):
     try:
         return open('/sys/class/net/%s/address' % iface).read().strip().upper()
@@ -290,7 +309,7 @@ def run():
     Profile(bus, "/tunerpi/aa")
     manager = dbus.Interface(bus.get_object('org.bluez', '/org/bluez'), 'org.bluez.ProfileManager1')
     manager.RegisterProfile('/tunerpi/aa', AA_UUID, {
-        'Name': 'Android Auto Wireless', 'Role': 'server',
+        'Name': 'Android Auto Wireless', 'Role': 'server', 'Channel': dbus.UInt16(free_rfcomm_channel()),
         'RequireAuthentication': False, 'RequireAuthorization': False, 'AutoConnect': True})
     try:
         manager.RegisterProfile('/tunerpi/hfp', HFP_HF_UUID, {
