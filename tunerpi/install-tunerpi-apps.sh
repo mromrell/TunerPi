@@ -29,6 +29,7 @@ MANAGED=(
   /usr/local/bin/tunerpi-nav
   /etc/systemd/system/tunerpi-ecud.service
   /etc/systemd/system/tunerpi-aa-bt.service
+  /etc/systemd/system/tunerpi-touchfilter.service
   /etc/tunerpi/ecud.json
   /etc/logrotate.d/bmw-tunerstudio
   "${USER_HOME}/.config/autostart/bmw-tunerstudio.desktop"
@@ -63,7 +64,7 @@ echo "backup: ${BK}"
 
 # ---------------------------------------------------------------- apps
 install -d -m 0755 "${APP}" /etc/tunerpi /var/log/tunerpi
-for f in ms_expr.py ms_ini.py ms_link.py msl_log.py storage.py ecud.py dash.py home.py make_art.py aa_bt.py; do
+for f in ms_expr.py ms_ini.py ms_link.py msl_log.py storage.py ecud.py dash.py home.py make_art.py aa_bt.py touchfilter.py; do
   install -m 0755 "${SRC}/${f}" "${APP}/${f}"
 done
 # Painted Miami artwork: source paintings + frames pre-rendered for the 480x320 SPI display.
@@ -141,6 +142,21 @@ RestartSec=3
 WantedBy=multi-user.target
 EOF
 
+cat > /etc/systemd/system/tunerpi-touchfilter.service <<'EOF'
+[Unit]
+Description=TunerPi touch tap filter (de-jitter resistive panel)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/tunerpi/touchfilter.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+python3 -c 'import evdev' 2>/dev/null || apt-get install -y python3-evdev >/dev/null 2>&1 || echo "warning: python3-evdev missing; touch filter will not run"
+
 # ---------------------------------------------------------------- mode switcher
 cat > /usr/local/bin/tunerpi-mode <<'EOF'
 #!/bin/bash
@@ -148,17 +164,28 @@ set -euo pipefail
 as_tuner() {
   if [ "$(id -u)" -eq 0 ]; then sudo -u tuner env DISPLAY=:1 XAUTHORITY=/home/tuner/.Xauthority "$@"; else env DISPLAY=:1 "$@"; fi
 }
+# The slim UI maps touches over a rect ~10% shorter than the picture it draws, so taps land low.
+# While Android Auto is up, squeeze touch Y by 0.9 to compensate; every other mode uses identity.
+aa_touch() {
+  if [ "$1" = on ]; then M='1 0 0 0 0.9025 0.0031 0 0 1'; else M='1 0 0 0 1 0 0 0 1'; fi
+  # the tap filter creates a second device with the same name; set both
+  for id in $(as_tuner env DISPLAY=:1 xinput list --short 2>/dev/null | grep 'ADS7846 Touchscreen' | grep -o 'id=[0-9]*' | cut -d= -f2); do
+    as_tuner env DISPLAY=:1 xinput set-prop "$id" 'Coordinate Transformation Matrix' $M >/dev/null 2>&1 || true
+  done
+}
 home_wifi() {
   sudo nmcli connection down TunerPi-AA || true
   sudo nmcli connection up netplan-wlan0-OldEthelsPantaloons-2.4 || true
 }
 case "${1:-}" in
   gauges)
+    aa_touch off
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl start tunerpi-ecud.service || true
     as_tuner /usr/local/bin/tunerpi-gauges >/var/log/tunerpi/gauges.log 2>&1 &
     ;;
   tunerstudio)
+    aa_touch off
     # Full TunerStudio GUI (tuning in the garage).  It needs the serial port,
     # so the logger pauses and resumes when TunerStudio exits.
     sudo systemctl stop crankshaft-ui-slim.service || true
@@ -172,6 +199,7 @@ case "${1:-}" in
     sudo nmcli connection up TunerPi-AA || true
     sudo systemctl start tunerpi-aa-bt.service || true      # normally already running (always-on pairing agent)
     sudo systemctl start crankshaft-core.service
+    for _ in $(seq 1 30); do ss -ltn | grep -q ":8080 " && break; sleep 1; done; sleep 4   # UI shows "lost connection" if core is not up yet
     sudo systemctl start crankshaft-ui-slim-display-setup.service
     sudo systemctl start crankshaft-ui-slim.service
     # Nudge the paired phone: a fresh Bluetooth connection is what makes Android Auto start wireless projection.
@@ -182,12 +210,13 @@ case "${1:-}" in
         bluetoothctl disconnect "$mac" >/dev/null 2>&1; sleep 1
         bluetoothctl connect "$mac" >/dev/null 2>&1
       done ) >/dev/null 2>&1 &
-    # No window manager on the SPI X server: the slim UI opens 480x288, so stretch it over the whole 480x320 panel.
+    # No window manager on the SPI X server: place the slim UI at its native 480x288 (800x480 logical),
+    # shifted up 6px so its title banner hides under the nav tab; touch Y is corrected by aa_touch.
     ( for _ in $(seq 1 40); do
         w=$(as_tuner xdotool search --name '^Crankshaft Slim UI - AndroidAuto$' 2>/dev/null | head -n 1)
         if [ -n "$w" ]; then
-          as_tuner xdotool windowmove "$w" 0 0 windowsize "$w" 480 320 windowraise "$w"
-          # keep the corner menu tab on top so there is always a way back
+          as_tuner xdotool windowsize "$w" 541 325 windowmove "$w" -29 -4 windowraise "$w"
+          aa_touch on
           for n in $(as_tuner xdotool search --name '^tk #2$' 2>/dev/null); do as_tuner xdotool windowraise "$n"; done
           break
         fi
@@ -207,11 +236,13 @@ case "${1:-}" in
     wmctrl -r 'Crankshaft Slim UI - AndroidAuto' -e 0,0,0,640,480 || true
     ;;
   stop-android-auto)
+    aa_touch off
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl stop crankshaft-core.service || true
     home_wifi
     ;;
   menu)
+    aa_touch off
     sudo systemctl stop crankshaft-ui-slim.service || true
     sudo systemctl stop crankshaft-core.service || true
     pkill -f '/opt/tunerpi/dash.py' || true
@@ -232,18 +263,30 @@ esac
 EOF
 chmod 0755 /usr/local/bin/tunerpi-mode
 
-# The corner nav tab: GAUGES opens the compact gauges, not the full TunerStudio GUI.
-if [ -f /usr/local/bin/tunerpi-nav ]; then
-  sed -i "s/('GAUGES', lambda: launch('tunerstudio')/('GAUGES', lambda: launch('gauges')/" /usr/local/bin/tunerpi-nav
-  # The menu glyph was saved double-encoded and shows as "â˜°"; use the real ☰ (U+2630).
-  python3 - <<'PY'
-p = '/usr/local/bin/tunerpi-nav'
-s = open(p, encoding='utf-8').read()
-s2 = s.replace('â˜°', '\\u2630')
-if s2 != s:
-    open(p, 'w', encoding='utf-8').write(s2)
+# Top-corner nav tab (hamburger + large menu incl. AA SETTINGS).
+install -m 0755 "${SRC}/nav.py" /usr/local/bin/tunerpi-nav
+
+# Android Auto: 280 dpi zoom for the 3-inch panel; UI at 0.6 scale so its window is exactly 480x288.
+python3 - <<'PY'
+import json, re
+p = '/etc/crankshaft/profiles/host_profiles.json'
+try:
+    d = json.load(open(p))
+    for prof in d:
+        for dev in prof.get('devices', []):
+            if dev.get('type') == 'AndroidAuto':
+                dev['settings']['resolution'] = '800x480'
+                dev['settings']['video.density'] = 280
+    json.dump(d, open(p, 'w'), indent=2)
+except Exception as e:
+    print('warning: profile not updated:', e)
+f = '/etc/systemd/system/crankshaft-ui-slim.service.d/tunerpi-fb-display.conf'
+try:
+    t = open(f).read()
+    open(f, 'w').write(re.sub(r'QT_SCALE_FACTOR=[0-9.]+', 'QT_SCALE_FACTOR=0.6', t))
+except Exception as e:
+    print('warning: scale not set:', e)
 PY
-fi
 
 # ---------------------------------------------------------------- TunerStudio autostart off, old logrotate off
 DESK="${USER_HOME}/.config/autostart/bmw-tunerstudio.desktop"
@@ -264,7 +307,8 @@ chown -R "${USER_NAME}:${USER_NAME}" "${USER_HOME}/.config" 2>/dev/null || true
 usermod -aG dialout "${USER_NAME}" || true
 
 systemctl daemon-reload
-systemctl enable tunerpi-ecud.service tunerpi-aa-bt.service
+systemctl enable tunerpi-ecud.service tunerpi-aa-bt.service tunerpi-touchfilter.service
+systemctl restart tunerpi-touchfilter.service || true
 echo "installed.  Start now with:  sudo systemctl restart tunerpi-ecud.service && sudo -u tuner DISPLAY=:1 pkill -f /opt/tunerpi/home.py; sudo -u tuner DISPLAY=:1 /usr/local/bin/tunerpi-touch &"
 echo "rollback:   sudo $0 --rollback"
 
