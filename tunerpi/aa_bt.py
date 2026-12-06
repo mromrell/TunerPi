@@ -102,6 +102,40 @@ class Session:
         return out
 
 
+HFP_HF_UUID = '0000111e-0000-1000-8000-00805f9b34fb'
+
+
+class HfpLink:
+    """Minimal Hands-Free (HF role) service-level connection.
+
+    Phones treat a paired car as "connected" once Hands-Free is up, and Android
+    Auto's wireless flow starts from that connection.  We play the car: send the
+    standard setup commands one at a time and wait for OK to each.
+    """
+    STEPS = [b'AT+BRSF=0\r', b'AT+CIND=?\r', b'AT+CIND?\r', b'AT+CMER=3,0,0,1\r']
+
+    def __init__(self):
+        self.step = 0
+        self.buf = b''
+        self.ready = False
+
+    def hello(self):
+        return self.STEPS[0]
+
+    def feed(self, data):
+        self.buf += data
+        out = b''
+        while b'\r\n' in self.buf:
+            line, self.buf = self.buf.split(b'\r\n', 1)
+            if line in (b'OK', b'ERROR') and not self.ready:
+                self.step += 1
+                if self.step < len(self.STEPS):
+                    out += self.STEPS[self.step]
+                else:
+                    self.ready = True
+        return out
+
+
 def load_settings():
     ssid, key, port = 'TunerPi-AA', 'TunerPi-AA-325i', 5277
     try:
@@ -213,8 +247,43 @@ def run():
         def Cancel(self):
             pass
 
+    class Hfp(dbus.service.Object):
+        @dbus.service.method('org.bluez.Profile1', in_signature='oha{sv}', out_signature='')
+        def NewConnection(self, device, fd, props):
+            sock_fd = fd.take()
+            link = HfpLink()
+            print('Hands-Free connection from %s' % device, flush=True)
+            os.write(sock_fd, link.hello())
+
+            def on_data(source, cond):
+                try:
+                    data = b'' if cond & (GLib.IO_HUP | GLib.IO_ERR) else os.read(sock_fd, 4096)
+                except OSError:
+                    data = b''
+                if not data:
+                    os.close(sock_fd)
+                    print('Hands-Free link closed', flush=True)
+                    return False
+                was_ready = link.ready
+                reply = link.feed(data)
+                if reply:
+                    os.write(sock_fd, reply)
+                if link.ready and not was_ready:
+                    print('Hands-Free link ready', flush=True)
+                return True
+            GLib.io_add_watch(sock_fd, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_data)
+
+        @dbus.service.method('org.bluez.Profile1', in_signature='o', out_signature='')
+        def RequestDisconnection(self, device):
+            pass
+
+        @dbus.service.method('org.bluez.Profile1', in_signature='', out_signature='')
+        def Release(self):
+            pass
+
     bus = dbus.SystemBus()
     Agent(bus, "/tunerpi/agent")
+    Hfp(bus, "/tunerpi/hfp")
     agents = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.AgentManager1")
     agents.RegisterAgent("/tunerpi/agent", "NoInputNoOutput")
     agents.RequestDefaultAgent("/tunerpi/agent")
@@ -223,6 +292,12 @@ def run():
     manager.RegisterProfile('/tunerpi/aa', AA_UUID, {
         'Name': 'Android Auto Wireless', 'Role': 'server',
         'RequireAuthentication': False, 'RequireAuthorization': False, 'AutoConnect': True})
+    try:
+        manager.RegisterProfile('/tunerpi/hfp', HFP_HF_UUID, {
+            'Name': 'Hands-Free', 'Version': dbus.UInt16(0x0107), 'Features': dbus.UInt16(0),
+            'RequireAuthentication': False, 'RequireAuthorization': False})
+    except dbus.DBusException as exc:
+        print('Hands-Free profile not registered (%s)' % exc, flush=True)
     # a phone only auto-connects to devices it trusts
     try:
         for line in subprocess.check_output(['bluetoothctl', 'devices', 'Paired'], text=True).splitlines():

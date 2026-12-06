@@ -26,5 +26,18 @@ class FakePhone(unittest.TestCase):
         self.assertTrue(sess.done)
 
 
+class FakeAudioGateway(unittest.TestCase):
+    def test_hfp_setup_sequence(self):
+        link = aa_bt.HfpLink()
+        self.assertEqual(link.hello(), b'AT+BRSF=0\r')
+        self.assertEqual(link.feed(b'\r\n+BRSF: 3\r\n\r\nOK\r\n'), b'AT+CIND=?\r')
+        self.assertEqual(link.feed(b'\r\n+CIND: ("service",(0,1))\r\n\r\nOK\r\n'), b'AT+CIND?\r')
+        self.assertEqual(link.feed(b'\r\n+CIND: 1\r\n\r\nOK'), b'')               # OK not finished yet
+        self.assertEqual(link.feed(b'\r\n'), b'AT+CMER=3,0,0,1\r')
+        self.assertFalse(link.ready)
+        self.assertEqual(link.feed(b'\r\nOK\r\n'), b'')
+        self.assertTrue(link.ready)
+
+
 if __name__ == '__main__':
     unittest.main()

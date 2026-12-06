@@ -65,7 +65,7 @@ def run(mode):
         return
     subprocess.Popen(['/usr/local/bin/tunerpi-mode', mode], start_new_session=True)
     if mode == 'android-auto':
-        root.after(1500, root.iconify)
+        pass        # no window manager here: tunerpi-mode raises the Android Auto window instead
 
 
 def command(*args):

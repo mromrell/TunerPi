@@ -177,7 +177,12 @@ case "${1:-}" in
     # No window manager on the SPI X server: the slim UI opens 480x288, so stretch it over the whole 480x320 panel.
     ( for _ in $(seq 1 40); do
         w=$(as_tuner xdotool search --name '^Crankshaft Slim UI - AndroidAuto$' 2>/dev/null | head -n 1)
-        if [ -n "$w" ]; then as_tuner xdotool windowmove "$w" 0 0 windowsize "$w" 480 320; break; fi
+        if [ -n "$w" ]; then
+          as_tuner xdotool windowmove "$w" 0 0 windowsize "$w" 480 320 windowraise "$w"
+          # keep the corner menu tab on top so there is always a way back
+          for n in $(as_tuner xdotool search --name '^tk #2$' 2>/dev/null); do as_tuner xdotool windowraise "$n"; done
+          break
+        fi
         sleep 1
       done ) >/dev/null 2>&1 &
     ;;
@@ -209,6 +214,7 @@ case "${1:-}" in
     home_wifi
     as_tuner xdotool search --name '^TunerPi$' windowraise || true
     as_tuner xdotool key --clearmodifiers ctrl+Escape || true
+    for n in $(as_tuner xdotool search --name '^tk #2$' 2>/dev/null); do as_tuner xdotool windowraise "$n"; done
     ;;
   *)
     echo "Usage: tunerpi-mode {gauges|tunerstudio|android-auto|logs|split|stop-android-auto|menu}" >&2
